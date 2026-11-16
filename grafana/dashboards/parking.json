@@ -1,0 +1,176 @@
+{
+ "uid": "parking-overview",
+ "title": "Smart Parking - Overview",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "5s",
+ "time": {
+  "from": "now-30m",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "Grad de ocupare (%)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "influx-parking"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percent"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "influx-parking"
+     },
+     "refId": "A",
+     "query": "from(bucket:\"parking\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn:(r)=> r._measurement==\"spot_status\" and r._field==\"occupied\") |> aggregateWindow(every: v.windowPeriod, fn: mean, createEmpty:false) |> group(columns:[\"_time\"]) |> mean() |> map(fn:(r)=>({r with _value: r._value*100.0}))"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "title": "Mesaje pierdute (detectate din seq)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "influx-parking"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "influx-parking"
+     },
+     "refId": "A",
+     "query": "from(bucket:\"parking\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn:(r)=> r._measurement==\"spot_status\" and r._field==\"lost\") |> aggregateWindow(every: v.windowPeriod, fn: last, createEmpty:false) |> difference(nonNegative:true) |> group(columns:[\"_time\"]) |> sum()"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "title": "Laten\u021b\u0103 senzor\u2192backend p50 / p95 (ms)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "influx-parking"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "influx-parking"
+     },
+     "refId": "A",
+     "query": "import \"experimental\"\nfrom(bucket:\"parking\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn:(r)=> r._measurement==\"spot_status\" and r._field==\"latency_ms\") |> group() |> aggregateWindow(every: v.windowPeriod, fn: (column, tables=<-) => tables |> quantile(q:0.95, column:column), createEmpty:false) |> set(key:\"quantile\", value:\"p95\")"
+    },
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "influx-parking"
+     },
+     "refId": "B",
+     "query": "import \"experimental\"\nfrom(bucket:\"parking\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn:(r)=> r._measurement==\"spot_status\" and r._field==\"latency_ms\") |> group() |> aggregateWindow(every: v.windowPeriod, fn: (column, tables=<-) => tables |> quantile(q:0.5, column:column), createEmpty:false) |> set(key:\"quantile\", value:\"p50\")"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "title": "Laten\u021b\u0103 comand\u0103\u2192ack (ms)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "influx-parking"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 8,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "ms"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "influx-parking"
+     },
+     "refId": "A",
+     "query": "from(bucket:\"parking\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn:(r)=> r._measurement==\"command\" and r._field==\"latency_ms\")"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "title": "Venituri cumulate",
+   "type": "timeseries",
+   "datasource": {
+    "type": "influxdb",
+    "uid": "influx-parking"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 16,
+    "w": 12,
+    "h": 8
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "currencyEUR"
+    },
+    "overrides": []
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "influxdb",
+      "uid": "influx-parking"
+     },
+     "refId": "A",
+     "query": "from(bucket:\"parking\") |> range(start: v.timeRangeStart, stop: v.timeRangeStop) |> filter(fn:(r)=> r._measurement==\"reservation\" and r._field==\"price\") |> group() |> cumulativeSum()"
+    }
+   ]
+  }
+ ]
+}

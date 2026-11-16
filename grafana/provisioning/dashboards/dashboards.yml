@@ -1,0 +1,6 @@
+apiVersion: 1
+providers:
+  - name: parking
+    folder: ""
+    type: file
+    options: {path: /var/lib/grafana/dashboards}

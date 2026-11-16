@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
@@ -11,14 +12,19 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, field_validator
 
 import common
+from pydantic import ValidationError
+
 from backend import logic
+from backend.schemas import AckMsg, StatusMsg
 from backend.db import Database
 from backend.logic import RuleError, iso
 from backend.status import StatusTracker, percentiles
+from backend.timeseries import TimeseriesSink
 
 log = common.setup_logging("backend")
 db: Database
 tracker = StatusTracker()
+ts_sink = TimeseriesSink()
 mqtt_client = None
 
 
@@ -33,24 +39,51 @@ def on_connect(client, _ud, _flags, rc, _props=None):
     client.subscribe([(common.SUB_STATUS, 1), (common.SUB_ACK, 1), (common.TOPIC_SIM_STATE, 1)])
 
 
+invalid_messages = 0
+
+
 def on_message(_client, _ud, m):
+    global invalid_messages
     recv = common.now()
     try:
         if m.topic == common.TOPIC_SIM_STATE:
             tracker.simulator_online = m.payload.decode() == "online"
             return
-        data = json.loads(m.payload)
         spot_id = common.spot_id_from_topic(m.topic)
         if m.topic.endswith("/status"):
-            changed = tracker.update(spot_id, int(data["seq"]), float(data["ts"]),
-                                     bool(data["occupied"]), recv, retained=m.retain)
+            msg = StatusMsg.model_validate_json(m.payload)
+            if msg.spot_id != spot_id:
+                raise ValueError("spot_id din payload diferă de cel din topic")
+            changed = tracker.update(spot_id, msg.seq, msg.ts, msg.occupied, recv, retained=m.retain)
             if changed:
-                db.execute("INSERT INTO occupancy_log VALUES(?,?,?)",
-                           (spot_id, float(data["ts"]), int(bool(data["occupied"]))))
+                db.execute("INSERT INTO occupancy_log VALUES(?,?,?)", (spot_id, msg.ts, int(msg.occupied)))
+            ts_sink.status(spot_id, msg.seq, msg.ts, msg.occupied, recv, m.retain, tracker)
         elif m.topic.endswith("/ack"):
-            logic.record_ack(db, str(data["cmd_id"]), float(data["ts"]), str(data.get("status", "")), recv)
-    except Exception as exc:      # un mesaj prost nu trebuie să dărâme backend-ul
-        log.warning("mesaj invalid pe %s: %s (%r)", m.topic, exc, m.payload[:100])
+            ack = AckMsg.model_validate_json(m.payload)
+            if logic.record_ack(db, ack.cmd_id, ack.ts, ack.status, recv):
+                row = db.query("SELECT latency_ms FROM commands WHERE cmd_id=?", (ack.cmd_id,))[0]
+                ts_sink.command(spot_id, row["latency_ms"], recv)
+    except (ValidationError, ValueError, UnicodeDecodeError) as exc:   # mesaj prost: log + contor
+        invalid_messages += 1
+        log.warning("payload invalid pe %s: %s | %r", m.topic, str(exc).replace("\n", " ")[:200], m.payload[:100])
+    except Exception:             # orice altă eroare nu are voie să dărâme thread-ul MQTT
+        log.exception("eroare la procesarea mesajului de pe %s", m.topic)
+
+
+def publish_cmd(spot_id: str, payload: dict):
+    return mqtt_client.publish(common.TOPIC_CMD.format(id=spot_id), common.dumps(payload), qos=1)
+
+
+def watchdog_loop() -> None:
+    """Retry o dată pentru comenzile fără ack, apoi `failed`."""
+    while True:
+        time.sleep(0.5)
+        try:
+            r = logic.process_timeouts(db, publish_cmd)
+            if r["retried"] or r["failed"]:
+                log.warning("watchdog comenzi: %s", r)
+        except Exception:
+            log.exception("watchdog")
 
 
 def start_mqtt() -> None:
@@ -67,6 +100,7 @@ async def lifespan(_app: FastAPI):
     db = Database()
     if os.getenv("DISABLE_MQTT") != "1":
         start_mqtt()
+        threading.Thread(target=watchdog_loop, daemon=True).start()
     yield
 
 
@@ -143,7 +177,10 @@ def list_listings(spot_id: str | None = None):
 
 @app.post("/reservations")
 def reserve(r: ReservationIn):
-    return fmt(guard(logic.create_reservation, db, r.listing_id, r.driver, utc(r.start), utc(r.end)))
+    res = guard(logic.create_reservation, db, r.listing_id, r.driver, utc(r.start), utc(r.end),
+                spot_state=tracker.state_of)
+    ts_sink.reservation(res["spot_id"], res["price"], res["created_ts"])
+    return fmt(res)
 
 
 @app.get("/reservations")
@@ -163,8 +200,8 @@ def cancel(rid: int):
 def open_gate(rid: int, body: OpenIn):
     res = guard(logic.authorize_open, db, rid, body.driver)
     cmd = logic.new_command(db, rid, res["spot_id"])
-    info = mqtt_client.publish(common.TOPIC_CMD.format(id=res["spot_id"]), common.dumps(cmd), qos=1)
-    log.info("cmd %s trimisă spre %s (mid=%s)", cmd["cmd_id"], res["spot_id"], info.mid)
+    publish_cmd(res["spot_id"], cmd)
+    log.info("cmd %s trimisă spre %s", cmd["cmd_id"], res["spot_id"])
     return {"cmd_id": cmd["cmd_id"], "status": "pending"}
 
 
@@ -187,6 +224,7 @@ def stats():
     states = [tracker.state_of(s["id"]) for s in db.query("SELECT id FROM spots")]
     return {"sensor_latency_ms": percentiles(tracker.latency_values()),
             "cmd_ack_latency_ms": percentiles(cmd_lat),
-            "messages": tracker.loss_totals(),
+            "messages": {**tracker.loss_totals(), "invalid": invalid_messages},
+            "commands": {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) n FROM commands GROUP BY status")},
             "occupancy": {k: states.count(k) for k in ("free", "occupied", "unknown")},
             "simulator_online": tracker.simulator_online}
