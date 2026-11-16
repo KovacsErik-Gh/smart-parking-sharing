@@ -1,0 +1,4 @@
+repeat,commands,acked_first_try,acked_after_retry,failed,pending,failed_pct,api_stats
+0,100,80,15,5,0,5.0,"{""acked"": 95, ""failed"": 5}"
+1,100,75,15,10,0,10.0,"{""acked"": 90, ""failed"": 10}"
+2,100,71,22,7,0,7.0,"{""acked"": 93, ""failed"": 7}"
