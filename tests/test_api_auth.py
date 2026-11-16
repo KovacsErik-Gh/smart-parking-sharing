@@ -13,6 +13,7 @@ PW = "parola-de-test-1"
 def client(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "api.db"))
     monkeypatch.setenv("DISABLE_MQTT", "1")
+    monkeypatch.setenv("PROVISIONING_KEY", "cheie-provizionare-test")
     monkeypatch.setenv("JWT_SECRET", "test-secret-test-secret-test-secret-123")
     from backend import app as appmod
     sent = []
@@ -26,7 +27,8 @@ def client(tmp_path, monkeypatch):
 
 
 def user(c, name, role):
-    assert c.post("/auth/register", json={"username": name, "password": PW, "role": role}).status_code == 201
+    hdr = {"X-Provisioning-Key": "cheie-provizionare-test"} if role == "owner" else {}
+    assert c.post("/auth/register", json={"username": name, "password": PW, "role": role}, headers=hdr).status_code == 201
     tok = c.post("/auth/login", json={"username": name, "password": PW}).json()["access_token"]
     return {"Authorization": f"Bearer {tok}"}
 
@@ -142,3 +144,16 @@ def test_bad_tokens_rejected(client):
 def test_invalid_spot_id_rejected(client):
     ana = user(client, "ana", "owner")
     assert client.post("/spots", json={"id": "A 1\nx"}, headers=ana).status_code == 422
+
+
+def test_owner_registration_needs_provisioning_key(client):
+    body = {"username": "mallory", "password": PW, "role": "owner"}
+    assert client.post("/auth/register", json=body).status_code == 403
+    assert client.post("/auth/register", json=body, headers={"X-Provisioning-Key": "gresita"}).status_code == 403
+    assert client.post("/auth/register", json={**body, "role": "driver"}).status_code == 201     # șoferii: liber
+
+
+def test_owner_registration_disabled_without_key(client, monkeypatch):
+    monkeypatch.delenv("PROVISIONING_KEY")
+    body = {"username": "mallory", "password": PW, "role": "owner"}
+    assert client.post("/auth/register", json=body, headers={"X-Provisioning-Key": ""}).status_code == 403

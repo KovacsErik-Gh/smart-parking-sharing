@@ -3,13 +3,11 @@
 x-app: &app
   build: .
   restart: unless-stopped
-  env_file: [secrets/mqtt_users.env, secrets/influx.env, secrets/app.env]
   environment: &env
     MQTT_HOST: mosquitto
     MQTT_PORT: "8883"
     MQTT_CA: /certs/ca.crt
     LOG_FORMAT: json
-    INFLUX_URL: http://influxdb:8086
   volumes: ["./secrets/ca.crt:/certs/ca.crt:ro"]
 
 services:
@@ -29,7 +27,7 @@ services:
   mosquitto:
     image: eclipse-mosquitto:2
     ports: ["127.0.0.1:8883:8883"]       # doar TLS, doar local
-    env_file: [secrets/mqtt_users.env]
+    env_file: [secrets/mqtt_backend.env]   # doar pentru healthcheck (autentificat ca backend)
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
       - ./mosquitto/acl.conf:/mosquitto/config/acl.conf:ro
@@ -41,7 +39,7 @@ services:
     depends_on:
       mosquitto-init: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD-SHELL", "mosquitto_sub -h localhost -p 8883 --cafile /certs/ca.crt -u backend -P \"$$MQTT_PASSWORD_BACKEND\" -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null"]
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -p 8883 --cafile /certs/ca.crt -u backend -P \"$$MQTT_PASSWORD\" -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -64,7 +62,7 @@ services:
   grafana:
     image: grafana/grafana:10.4.2
     ports: ["127.0.0.1:3000:3000"]
-    env_file: [secrets/influx.env]       # INFLUX_TOKEN, interpolat în provisioning/datasources
+    env_file: [secrets/influx_client.env]   # INFLUX_TOKEN, interpolat în provisioning/datasources
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
@@ -78,8 +76,10 @@ services:
     <<: *app
     command: uvicorn backend.app:app --host 0.0.0.0 --port 8000
     ports: ["127.0.0.1:8000:8000"]
+    env_file: [secrets/mqtt_backend.env, secrets/influx_client.env, secrets/app.env, secrets/provisioning.env]
     environment:
       <<: *env
+      INFLUX_URL: http://influxdb:8086
       MQTT_USER: backend
       DB_PATH: /data/parking.db
     volumes: ["./secrets/ca.crt:/certs/ca.crt:ro", "backend-data:/data"]
@@ -95,6 +95,7 @@ services:
   spot-simulator:
     <<: *app
     command: python -m simulator.spot_simulator --spots ${SPOTS:-10}
+    env_file: [secrets/mqtt_sensor.env]
     environment: {<<: *env, MQTT_USER: sensor}
     depends_on:
       mosquitto: {condition: service_healthy}
@@ -102,6 +103,7 @@ services:
   gate-simulator:
     <<: *app
     command: python -m simulator.gate_simulator
+    env_file: [secrets/mqtt_gate.env]
     environment: {<<: *env, MQTT_USER: gate}
     depends_on:
       mosquitto: {condition: service_healthy}
@@ -110,6 +112,7 @@ services:
     <<: *app
     restart: "no"
     command: python tools/seed.py
+    env_file: [secrets/demo.env, secrets/provisioning.env]
     volumes: ["./tools:/app/tools:ro"]
     environment:
       API_URL: http://backend:8000

@@ -6,3 +6,5 @@ requests>=2.31
 streamlit>=1.37
 pandas>=2.0
 PyJWT>=2.8
+scikit-learn>=1.4
+joblib>=1.3

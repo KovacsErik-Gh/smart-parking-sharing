@@ -1,6 +1,7 @@
 """Backend FastAPI + abonat MQTT. Rulare: uvicorn backend.app:app (din rădăcina proiectului)."""
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import sqlite3
@@ -10,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 
 import jwt
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -177,8 +178,13 @@ owner_only, driver_only = require_role("owner"), require_role("driver")
 
 
 @app.post("/auth/register", status_code=201)
-def register(r: Register):
-    """Înregistrare liberă (demo). Într-un sistem real: verificare e-mail / aprobare."""
+def register(r: Register, x_provisioning_key: str | None = Header(None)):
+    """Șoferii se pot înregistra liber. Conturile `owner` (care leagă locuri de un proprietar) se creează
+    doar cu cheia de provizionare (PROVISIONING_KEY); dacă nu e setată, înregistrarea de owner e dezactivată."""
+    if r.role == "owner":
+        expected = os.getenv("PROVISIONING_KEY", "")
+        if not expected or not x_provisioning_key or not hmac.compare_digest(x_provisioning_key, expected):
+            raise HTTPException(403, "crearea de conturi owner necesită cheia de provizionare")
     try:
         db.execute("INSERT INTO users VALUES(?,?,?)", (r.username, auth.hash_password(r.password), r.role))
     except sqlite3.IntegrityError:
