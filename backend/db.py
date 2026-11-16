@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS reservations(
 CREATE INDEX IF NOT EXISTS idx_res_spot ON reservations(spot_id, status);
 CREATE TABLE IF NOT EXISTS commands(
   cmd_id TEXT PRIMARY KEY, reservation_id INTEGER NOT NULL, spot_id TEXT NOT NULL,
-  sent_ts REAL NOT NULL, ack_ts REAL, latency_ms REAL,
+  sent_ts REAL NOT NULL, last_try_ts REAL NOT NULL, ack_ts REAL, latency_ms REAL,
   status TEXT NOT NULL DEFAULT 'pending', attempts INTEGER NOT NULL DEFAULT 1, detail TEXT);
 CREATE TABLE IF NOT EXISTS occupancy_log(spot_id TEXT NOT NULL, ts REAL NOT NULL, occupied INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS idx_occ ON occupancy_log(spot_id, ts);

@@ -1,0 +1,9 @@
+apiVersion: 1
+datasources:
+  - name: InfluxDB
+    uid: influx-parking
+    type: influxdb
+    access: proxy
+    url: http://influxdb:8086
+    jsonData: {version: Flux, organization: parking, defaultBucket: parking}
+    secureJsonData: {token: dev-token}
