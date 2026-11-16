@@ -43,9 +43,9 @@ def main() -> None:
             cmd_id, ts = str(cmd["cmd_id"]), float(cmd["ts"])
             if cmd.get("action") != "open":
                 raise ValueError("action necunoscută")
+            spot_id = common.spot_id_from_topic(m.topic)
         except (ValueError, KeyError, TypeError):
             log.warning("comandă invalidă pe %s: %r", m.topic, m.payload[:100]); return
-        spot_id = common.spot_id_from_topic(m.topic)
         action, status = gate.handle(cmd_id, ts, common.now())
         if action == "open":
             time.sleep(args.delay)

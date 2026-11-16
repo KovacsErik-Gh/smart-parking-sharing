@@ -10,6 +10,7 @@ import sqlite3
 import threading
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS users(username TEXT PRIMARY KEY, pw_hash TEXT NOT NULL, role TEXT NOT NULL CHECK(role IN ('owner','driver')));
 CREATE TABLE IF NOT EXISTS spots(id TEXT PRIMARY KEY, owner TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS listings(
   id INTEGER PRIMARY KEY AUTOINCREMENT, spot_id TEXT NOT NULL REFERENCES spots(id),

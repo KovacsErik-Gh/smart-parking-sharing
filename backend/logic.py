@@ -27,12 +27,11 @@ def create_spot(db: Database, spot_id: str, owner: str) -> dict:
     return row
 
 
-def create_listing(db: Database, spot_id: str, start: float, end: float, price: float,
-                   owner: str | None = None) -> dict:
+def create_listing(db: Database, spot_id: str, start: float, end: float, price: float, owner: str) -> dict:
     spot = db.query("SELECT * FROM spots WHERE id=?", (spot_id,))
     if not spot:
         raise RuleError("loc inexistent", 404)
-    if owner is not None and spot[0]["owner"] != owner:
+    if spot[0]["owner"] != owner:
         raise RuleError("nu ești proprietarul locului", 403)
     if end <= start or price < 0:
         raise RuleError("interval sau preț invalid")
@@ -71,9 +70,9 @@ def create_reservation(db: Database, listing_id: int, driver: str, start: float,
     return db.query("SELECT * FROM reservations WHERE id=?", (rid,))[0]
 
 
-def cancel_reservation(db: Database, rid: int, driver: str | None = None) -> dict:
+def cancel_reservation(db: Database, rid: int, driver: str) -> dict:
     res = get_reservation(db, rid)
-    if driver is not None and res["driver"] != driver:
+    if res["driver"] != driver:
         raise RuleError("rezervarea nu îți aparține", 403)
     db.execute("UPDATE reservations SET status='cancelled' WHERE id=? AND status='active'", (rid,))
     return get_reservation(db, rid)
@@ -86,11 +85,11 @@ def get_reservation(db: Database, rid: int) -> dict:
     return rows[0]
 
 
-def authorize_open(db: Database, rid: int, driver: str | None, now: float | None = None) -> dict:
+def authorize_open(db: Database, rid: int, driver: str, now: float | None = None) -> dict:
     """Deschiderea e permisă doar pentru rezervarea activă, a șoferului, în intervalul ei."""
     now = now or common.now()
     res = get_reservation(db, rid)
-    if driver is not None and res["driver"] != driver:
+    if res["driver"] != driver:
         raise RuleError("rezervarea nu îți aparține", 403)
     if res["status"] != "active":
         raise RuleError("rezervare anulată", 409)

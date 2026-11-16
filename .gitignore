@@ -13,3 +13,5 @@ models/*.joblib
 data/raw/
 experiments/results/*.tmp
 .pytest_cache/
+secrets/
+certs/

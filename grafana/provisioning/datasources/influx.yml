@@ -6,4 +6,4 @@ datasources:
     access: proxy
     url: http://influxdb:8086
     jsonData: {version: Flux, organization: parking, defaultBucket: parking}
-    secureJsonData: {token: dev-token}
+    secureJsonData: {token: "$INFLUX_TOKEN"}

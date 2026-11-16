@@ -1,4 +1,7 @@
-"""Populează backend-ul cu locuri, listări și rezervări de exemplu (folosit de demo și de compose)."""
+"""Populează backend-ul cu utilizatori, locuri, listări și rezervări de exemplu (demo).
+
+Parola demo se citește din DEMO_PASSWORD (implicit doar pentru demo local, NU pentru producție).
+"""
 import os
 import time
 from datetime import datetime, timedelta, timezone
@@ -6,11 +9,22 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 API = os.getenv("API_URL", "http://localhost:8000")
+PASSWORD = os.getenv("DEMO_PASSWORD", "demo-parola-123")
+USERS = {"ana": "owner", "bob": "owner", "dan": "driver", "eva": "driver"}
 
 
-def call(method: str, path: str, **kw):
-    r = requests.request(method, API + path, timeout=5, **kw)
+def call(method: str, path: str, token: str | None = None, **kw):
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    r = requests.request(method, API + path, headers=headers, timeout=5, **kw)
     return r.status_code, r.json()
+
+
+def login_all() -> dict[str, str]:
+    tokens = {}
+    for name, role in USERS.items():
+        call("POST", "/auth/register", json={"username": name, "password": PASSWORD, "role": role})  # 409 dacă există
+        tokens[name] = call("POST", "/auth/login", json={"username": name, "password": PASSWORD})[1]["access_token"]
+    return tokens
 
 
 def main(n_spots: int = 5) -> None:
@@ -19,16 +33,18 @@ def main(n_spots: int = 5) -> None:
             requests.get(API + "/health", timeout=2); break
         except requests.RequestException:
             time.sleep(1)
+    t = login_all()
     now = datetime.now(timezone.utc)
     for i in range(1, n_spots + 1):
-        sid = f"A{i:03d}"
-        call("POST", "/spots", json={"id": sid, "owner": "ana" if i % 2 else "bob"})
-        call("POST", "/listings", json={"spot_id": sid, "price_per_hour": 4 + i,
+        sid, owner = f"A{i:03d}", ("ana" if i % 2 else "bob")
+        call("POST", "/spots", t[owner], json={"id": sid})
+        call("POST", "/listings", t[owner], json={"spot_id": sid, "price_per_hour": 4 + i,
              "start": (now - timedelta(hours=1)).isoformat(), "end": (now + timedelta(hours=8)).isoformat()})
-    print(call("POST", "/reservations", json={"listing_id": 1, "driver": "dan",
-          "start": now.isoformat(), "end": (now + timedelta(hours=2)).isoformat()}))
-    print(call("POST", "/reservations", json={"listing_id": 2, "driver": "eva",
-          "start": (now + timedelta(hours=1)).isoformat(), "end": (now + timedelta(hours=3)).isoformat()}))
+    print(call("POST", "/reservations", t["dan"], json={"listing_id": 1, "start": now.isoformat(),
+          "end": (now + timedelta(hours=2)).isoformat()}))
+    print(call("POST", "/reservations", t["eva"], json={"listing_id": 2, "start": (now + timedelta(hours=1)).isoformat(),
+          "end": (now + timedelta(hours=3)).isoformat()}))
+    print(f"Utilizatori demo: {', '.join(USERS)} / parola din DEMO_PASSWORD")
 
 
 if __name__ == "__main__":

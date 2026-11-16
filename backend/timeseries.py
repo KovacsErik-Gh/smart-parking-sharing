@@ -16,12 +16,22 @@ import requests
 log = logging.getLogger("timeseries")
 
 
+def esc_tag(v: str) -> str:
+    """Escapare tag în line protocol (virgulă, spațiu, '='); newline-urile sunt respinse."""
+    if "\n" in v or "\r" in v:
+        raise ValueError("newline în tag")
+    return v.replace("\\", "\\\\").replace(",", "\\,").replace(" ", "\\ ").replace("=", "\\=")
+
+
 class TimeseriesSink:
     def __init__(self) -> None:
         self.url = os.getenv("INFLUX_URL")
         self.org = os.getenv("INFLUX_ORG", "parking")
         self.bucket = os.getenv("INFLUX_BUCKET", "parking")
-        self.token = os.getenv("INFLUX_TOKEN", "dev-token")
+        self.token = os.getenv("INFLUX_TOKEN", "")
+        if self.url and not self.token:
+            log.warning("INFLUX_URL setat dar INFLUX_TOKEN lipsește: serie de timp dezactivată")
+            self.url = None
         self.q: queue.Queue[str] = queue.Queue(maxsize=50000)
         self.dropped = 0
         if self.url:
@@ -40,13 +50,13 @@ class TimeseriesSink:
         fields = f"occupied={int(occupied)}i,seq={seq}i,lost={snap['lost']}i"
         if not retained:
             fields += f",latency_ms={(recv - ts) * 1000:.3f}"
-        self._put(f"spot_status,spot={spot_id} {fields} {int(recv * 1e9)}")
+        self._put(f"spot_status,spot={esc_tag(spot_id)} {fields} {int(recv * 1e9)}")
 
     def reservation(self, spot_id: str, price: float, ts: float) -> None:
-        self._put(f"reservation,spot={spot_id} price={price} {int(ts * 1e9)}")
+        self._put(f"reservation,spot={esc_tag(spot_id)} price={price} {int(ts * 1e9)}")
 
     def command(self, spot_id: str, latency_ms: float, ts: float) -> None:
-        self._put(f"command,spot={spot_id} latency_ms={latency_ms:.3f} {int(ts * 1e9)}")
+        self._put(f"command,spot={esc_tag(spot_id)} latency_ms={latency_ms:.3f} {int(ts * 1e9)}")
 
     def _flush_loop(self) -> None:
         endpoint = f"{self.url}/api/v2/write?org={self.org}&bucket={self.bucket}&precision=ns"

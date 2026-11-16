@@ -13,7 +13,7 @@ from simulator.gate_simulator import GateLogic
 def db(tmp_path):
     d = Database(str(tmp_path / "t.db"))
     logic.create_spot(d, "A001", "ana")
-    logic.create_listing(d, "A001", 0, 10**6, 10)
+    logic.create_listing(d, "A001", 0, 10**6, 10, "ana")
     logic.create_reservation(d, 1, "dan", 100, 5000, now=50)
     return d
 
@@ -59,7 +59,7 @@ def test_gate_idempotent_and_replay():
 
 def test_unknown_spot_not_reservable(tmp_path):
     d = Database(str(tmp_path / "t.db"))
-    logic.create_spot(d, "A001", "ana"); logic.create_listing(d, "A001", 0, 10**6, 10)
+    logic.create_spot(d, "A001", "ana"); logic.create_listing(d, "A001", 0, 10**6, 10, "ana")
     with pytest.raises(logic.RuleError) as e:
         logic.create_reservation(d, 1, "dan", 100, 200, now=50, spot_state=lambda s: "unknown")
     assert e.value.code == 409

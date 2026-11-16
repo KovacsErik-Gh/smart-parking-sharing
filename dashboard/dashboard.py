@@ -18,11 +18,35 @@ st.title("🅿️ Smart Parking Sharing")
 
 
 def api(method: str, path: str, **kw):
+    headers = {"Authorization": f"Bearer {st.session_state['token']}"} if st.session_state.get("token") else {}
     try:
-        r = requests.request(method, API + path, timeout=3, **kw)
+        r = requests.request(method, API + path, headers=headers, timeout=3, **kw)
+        if r.status_code == 401 and st.session_state.get("token"):
+            st.session_state.pop("token")                 # token expirat => cere din nou login
         return r.status_code, r.json()
     except requests.RequestException as e:
         return 0, {"detail": str(e)}
+
+
+def login_sidebar() -> bool:
+    """Autentificare în bara laterală; tokenul JWT trăiește doar în sesiunea Streamlit."""
+    with st.sidebar:
+        if st.session_state.get("token"):
+            st.success(f"Autentificat: {st.session_state['user']} ({st.session_state['role']})")
+            if st.button("Deconectare"):
+                for k in ("token", "user", "role"):
+                    st.session_state.pop(k, None)
+                st.rerun()
+            return True
+        with st.form("login"):
+            u, p = st.text_input("Utilizator"), st.text_input("Parolă", type="password")
+            if st.form_submit_button("Autentificare"):
+                code, res = api("POST", "/auth/login", json={"username": u, "password": p})
+                if code == 200:
+                    st.session_state.update(token=res["access_token"], user=u, role=res["role"]); st.rerun()
+                else:
+                    st.error(res.get("detail", "eroare"))
+    return False
 
 
 def local(iso_or_epoch) -> str:
@@ -40,6 +64,8 @@ def live_panel():
     if code != 200:
         st.error(f"Backend indisponibil: {spots}"); return
     _, stats = api("GET", "/stats")
+    if "occupancy" not in stats:
+        return
     occ, lat, msg = stats["occupancy"], stats["sensor_latency_ms"], stats["messages"]
     c = st.columns(5)
     c[0].metric("Libere", occ["free"]); c[1].metric("Ocupate", occ["occupied"])
@@ -56,30 +82,33 @@ def live_panel():
                                for x in cmds]), width="stretch", hide_index=True)
 
 
+if not login_sidebar():
+    st.info("Autentifică-te în bara laterală."); st.stop()
 live_panel()
 st.divider()
 l, r, o = st.columns(3)
+role = st.session_state["role"]
 now = datetime.now(timezone.utc)
 with l.form("listing"):
-    st.subheader("Listează un loc")
-    spot = st.text_input("Loc (ex. A001)"); owner = st.text_input("Proprietar", "ana")
+    st.subheader("Listează un loc" + ("" if role == "owner" else " (doar proprietar)"))
+    spot = st.text_input("Loc (ex. A001)")
     hours = st.number_input("Disponibil (ore)", 1, 72, 4); price = st.number_input("Preț/oră", 0.0, 100.0, 5.0)
     if st.form_submit_button("Listează"):
-        api("POST", "/spots", json={"id": spot, "owner": owner})
+        api("POST", "/spots", json={"id": spot})
         code, res = api("POST", "/listings", json={"spot_id": spot, "price_per_hour": price,
                         "start": now.isoformat(), "end": (now + timedelta(hours=hours)).isoformat()})
         st.success(res) if code == 200 else st.error(res)
 with r.form("reserve"):
-    st.subheader("Rezervă")
-    lid = st.number_input("ID listare", 1, step=1); drv = st.text_input("Șofer", "dan")
+    st.subheader("Rezervă" + ("" if role == "driver" else " (doar șofer)"))
+    lid = st.number_input("ID listare", 1, step=1)
     rh = st.number_input("Durată (ore)", 1, 24, 1)
     if st.form_submit_button("Rezervă"):
-        code, res = api("POST", "/reservations", json={"listing_id": lid, "driver": drv, "start": now.isoformat(),
+        code, res = api("POST", "/reservations", json={"listing_id": int(lid), "start": now.isoformat(),
                         "end": (now + timedelta(hours=rh)).isoformat()})
         st.success(res) if code == 200 else st.error(res)
 with o.form("open"):
     st.subheader("Deschide bariera")
-    rid = st.number_input("ID rezervare", 1, step=1); drv2 = st.text_input("Șofer ", "dan")
+    rid = st.number_input("ID rezervare", 1, step=1)
     if st.form_submit_button("Deschide"):
-        code, res = api("POST", f"/reservations/{int(rid)}/open", json={"driver": drv2})
+        code, res = api("POST", f"/reservations/{int(rid)}/open")
         st.success(res) if code == 200 else st.error(res)
