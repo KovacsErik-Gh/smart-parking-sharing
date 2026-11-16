@@ -16,3 +16,5 @@ experiments/results/*.tmp
 secrets/
 certs/
 data/*.csv
+.tools/
+experiments/work/

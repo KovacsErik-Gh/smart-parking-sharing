@@ -5,6 +5,7 @@ import argparse
 import csv
 import math
 import random
+import signal
 import time
 from datetime import datetime, timezone
 
@@ -45,12 +46,18 @@ def main() -> None:
     ap.add_argument("--count", type=int, default=0, help="oprește după N runde (0 = infinit)")
     ap.add_argument("--seed", type=int, default=None)
     ap.add_argument("--prefix", default="A")
+    ap.add_argument("--no-sim-state", action="store_true", help="fără last will / topic de stare (izolează planul de date, pentru experimente)")
+    ap.add_argument("--max-inflight", type=int, default=20, help="mesaje QoS1 în zbor (1 = senzor simplu, retransmitere ordonată)")
+    ap.add_argument("--drain-timeout", type=float, default=15.0, help="la oprire: așteaptă PUBACK-urile QoS1 (s)")
     args = ap.parse_args()
 
     log = common.setup_logging("spot_sim")
     rng = random.Random(args.seed)
-    client = common.make_client("spot-simulator", common.TOPIC_SIM_STATE, "offline")
-    client.on_connect = lambda c, *a: c.publish(common.TOPIC_SIM_STATE, "online", qos=1, retain=True)
+    client = common.make_client("spot-simulator", None if args.no_sim_state else common.TOPIC_SIM_STATE, "offline")
+    client.max_inflight_messages_set(args.max_inflight)
+    client.max_queued_messages_set(0)      # coadă nelimitată (nu pierde mesaje când e deconectat)
+    if not args.no_sim_state:
+        client.on_connect = lambda c, *a: c.publish(common.TOPIC_SIM_STATE, "online", qos=1, retain=True)
     common.connect_with_retry(client, log)
     client.loop_start()
 
@@ -61,12 +68,22 @@ def main() -> None:
     if replay:
         ids = sorted({r[1] for r in replay}); seqs = {i: 0 for i in ids}
 
+    acked: set[int] = set()   # mid-uri confirmate (PUBACK); is_published() aruncă excepție când e deconectat
+    sent_mids: list[int] = []
+    client.on_publish = lambda c, u, mid, *a: acked.add(mid)
+
     def publish(spot_id: str, occupied: bool) -> None:
         seqs[spot_id] += 1                       # seq crește și când mesajul se "pierde"
         if rng.random() < args.loss:
             return
         msg = {"spot_id": spot_id, "seq": seqs[spot_id], "ts": common.now(), "occupied": occupied}
-        client.publish(common.TOPIC_STATUS.format(id=spot_id), common.dumps(msg), qos=args.qos, retain=True)
+        info = client.publish(common.TOPIC_STATUS.format(id=spot_id), common.dumps(msg), qos=args.qos, retain=True)
+        if args.qos > 0:
+            sent_mids.append(info.mid)
+
+    def _term(*_):
+        raise KeyboardInterrupt      # SIGTERM (docker stop) = oprire curată, ca Ctrl+C
+    signal.signal(signal.SIGTERM, _term)
 
     try:
         if replay:
@@ -89,8 +106,15 @@ def main() -> None:
     except KeyboardInterrupt:
         pass
     finally:
+        # așteaptă confirmările (PUBACK) pentru mesajele QoS1 în zbor, altfel s-ar pierde la oprire
+        deadline = time.time() + args.drain_timeout
+        while sent_mids and time.time() < deadline and not set(sent_mids[-5000:]) <= acked:
+            time.sleep(0.05)
+        if sent_mids and not set(sent_mids[-5000:]) <= acked:
+            log.warning("la oprire: %d mesaje QoS1 neconfirmate", len(set(sent_mids[-5000:]) - acked))
         # oprire curată: last will NU se declanșează, deci publicăm "offline" explicit
-        client.publish(common.TOPIC_SIM_STATE, "offline", qos=1, retain=True).wait_for_publish(2)
+        if not args.no_sim_state:
+            client.publish(common.TOPIC_SIM_STATE, "offline", qos=1, retain=True).wait_for_publish(2)
         client.disconnect()
         client.loop_stop()
 

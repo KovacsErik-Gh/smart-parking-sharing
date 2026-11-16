@@ -1,0 +1,10 @@
+mode,repeat,detect_s
+kill -9 (last will),0,0.011223077774047852
+kill -9 (last will),1,0.10610270500183105
+kill -9 (last will),2,0.0030820369720458984
+"SIGSTOP (tăcere, fără last will)",0,5.080012798309326
+"SIGSTOP (tăcere, fără last will)",1,5.110383987426758
+"SIGSTOP (tăcere, fără last will)",2,5.0766379833221436
+SIGTERM (oprire curată),0,0.0167539119720459
+SIGTERM (oprire curată),1,0.10147404670715332
+SIGTERM (oprire curată),2,0.03979086875915527

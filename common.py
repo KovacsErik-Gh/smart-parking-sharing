@@ -79,7 +79,7 @@ def make_client(client_id: str, will_topic: str | None = None, will_payload: str
         client.username_pw_set(user, os.getenv("MQTT_PASSWORD") or os.getenv(f"MQTT_PASSWORD_{user.upper()}", ""))
     if os.getenv("MQTT_CA"):
         client.tls_set(ca_certs=os.environ["MQTT_CA"])      # verifică certificatul serverului (hostname inclus)
-    client.reconnect_delay_set(min_delay=1, max_delay=30)
+    client.reconnect_delay_set(min_delay=float(os.getenv("MQTT_RECONNECT_MIN_S", "1")), max_delay=30)
     if will_topic:
         client.will_set(will_topic, will_payload, qos=1, retain=True)
     return client
