@@ -27,11 +27,15 @@ locurilor nu trebuie falsificată. Sistemul e simulat (fără hardware), deci an
 generează local cu `python tools/gen_security.py`. În Docker Compose, porturile sunt legate la `127.0.0.1`.
 
 ## Limitări cunoscute (nu sunt rezolvate)
-- Parola demo din `tools/seed.py` (`DEMO_PASSWORD`) e doar pentru demonstrație.
-- Înregistrarea utilizatorilor e liberă (`/auth/register`); într-un sistem real ar fi nevoie de verificare.
+- Parola demo (`DEMO_PASSWORD`) e generată aleator în `secrets/demo.env`; `seed.py` refuză să ruleze fără ea.
+- Șoferii se pot înregistra liber; conturile `owner` cer `X-Provisioning-Key` (`PROVISIONING_KEY`). Fără verificare de e-mail.
 - Un singur utilizator MQTT per rol: un senzor compromis poate publica pentru orice loc (nu legăm identitatea
   de `spot_id`; o îmbunătățire ar fi ACL cu `%u`/`%c` și un client per senzor).
 - Rate limiter-ul e în memorie (un singur proces backend). JWT nu se poate revoca înainte de expirare.
 - Brokerul Mosquitto și compose-ul cu TLS nu au putut fi rulate pe mașina de dezvoltare (fără Docker); politica
   de acces a fost verificată pe brokerul de dev `amqtt`, cu aceeași ACL.
 - Ceasurile nodurilor trebuie sincronizate (NTP) pentru protecția la replay bazată pe `ts`.
+- Tokenul InfluxDB folosit de backend și Grafana este tokenul de admin al organizației (nu l-am putut restrânge la
+  write-only / read-only fără un Influx pornit). Pentru producție: tokenuri separate cu drepturi minime.
+- Secretele sunt distribuite per serviciu (`secrets/mqtt_<rol>.env`, `app.env` doar backend etc.), dar sunt
+  fișiere în clar pe disc; pentru producție s-ar folosi Docker secrets / un vault.

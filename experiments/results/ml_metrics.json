@@ -1,0 +1,7 @@
+{
+ "data": "synthetic",
+ "repeats": 3,
+ "train_rows": 429360,
+ "test_rows": 123120,
+ "split_pos": 1075
+}

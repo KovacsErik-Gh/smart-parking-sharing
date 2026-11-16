@@ -4,7 +4,8 @@
 
 Produce în `secrets/` (ignorat de git, NU se comite):
   ca.crt ca.key server.crt server.key   - TLS (self-signed, SAN: localhost, mosquitto, 127.0.0.1)
-  mqtt_users.env                        - parole generate aleator pentru rolurile MQTT
+  mqtt_users.env / mqtt_<rol>.env       - parole MQTT aleatoare (toate / câte una per nod)
+  influx*.env app.env provisioning.env demo.env - token Influx, JWT_SECRET, cheie de provizionare owner, parolă demo
   mqtt.passwd.argon2                    - fișier de parole pentru brokerul de dev (amqtt)
 Pentru Mosquitto, fișierul `passwd` se creează în container cu `mosquitto_passwd` din mqtt_users.env (vezi docker-compose).
 """
@@ -57,7 +58,10 @@ def gen_passwords(out: Path) -> dict[str, str]:
     from pwdlib import PasswordHash
     from pwdlib.hashers.argon2 import Argon2Hasher
     pwd = {r: secrets.token_urlsafe(18) for r in ROLES}
+    # toate parolele: doar pentru inițializarea brokerului; fiecare nod primește doar fișierul lui (privilegii minime)
     (out / "mqtt_users.env").write_text("".join(f"MQTT_PASSWORD_{r.upper()}={p}\n" for r, p in pwd.items()))
+    for r, p in pwd.items():
+        (out / f"mqtt_{r}.env").write_text(f"MQTT_PASSWORD={p}\n")
     ph = PasswordHash((Argon2Hasher(),))
     (out / "mqtt.passwd.argon2").write_text("".join(f"{r}:{ph.hash(p)}\n" for r, p in pwd.items()))
     return pwd
@@ -65,10 +69,13 @@ def gen_passwords(out: Path) -> dict[str, str]:
 
 def gen_app_secrets(out: Path) -> None:
     """Parola/tokenul InfluxDB și cheia JWT, generate aleator (nu există valori implicite în cod)."""
-    (out / "influx.env").write_text(
-        f"DOCKER_INFLUXDB_INIT_PASSWORD={secrets.token_urlsafe(18)}\n"
-        f"DOCKER_INFLUXDB_INIT_ADMIN_TOKEN={(tok := secrets.token_urlsafe(32))}\nINFLUX_TOKEN={tok}\n")
-    (out / "app.env").write_text(f"JWT_SECRET={secrets.token_urlsafe(48)}\n")
+    tok = secrets.token_urlsafe(32)
+    (out / "influx.env").write_text(f"DOCKER_INFLUXDB_INIT_PASSWORD={secrets.token_urlsafe(18)}\n"
+                                    f"DOCKER_INFLUXDB_INIT_ADMIN_TOKEN={tok}\n")          # doar serviciul influxdb
+    (out / "influx_client.env").write_text(f"INFLUX_TOKEN={tok}\n")                       # backend + grafana
+    (out / "app.env").write_text(f"JWT_SECRET={secrets.token_urlsafe(48)}\n")             # doar backend
+    (out / "provisioning.env").write_text(f"PROVISIONING_KEY={secrets.token_urlsafe(24)}\n")  # backend + seed
+    (out / "demo.env").write_text(f"DEMO_PASSWORD={secrets.token_urlsafe(12)}\n")          # doar seed/demo
 
 
 def main() -> None:
@@ -80,7 +87,7 @@ def main() -> None:
     if (out / "ca.crt").exists() and not a.force:
         print(f"{out}/ există deja (folosește --force pentru regenerare)"); return
     gen_certs(out); gen_passwords(out); gen_app_secrets(out)
-    print(f"Generat în {out}/: ca.crt server.crt server.key mqtt_users.env mqtt.passwd.argon2 influx.env app.env")
+    print(f"Generat în {out}/: ca.crt server.crt server.key mqtt_*.env mqtt.passwd.argon2 influx*.env app.env provisioning.env demo.env")
 
 
 if __name__ == "__main__":
