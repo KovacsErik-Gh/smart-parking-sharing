@@ -8,7 +8,7 @@ from backend.status import StatusTracker, classify_seq
 def db(tmp_path):
     d = Database(str(tmp_path / "t.db"))
     logic.create_spot(d, "A001", "ana")
-    logic.create_listing(d, "A001", 1000, 10000, 10)
+    logic.create_listing(d, "A001", 1000, 10000, 10, "ana")
     return d
 
 
@@ -31,7 +31,7 @@ def test_open_only_in_interval(db):
     logic.authorize_open(db, r["id"], "dan", now=2500)
     with pytest.raises(logic.RuleError):
         logic.authorize_open(db, r["id"], "eva", now=2500)
-    logic.cancel_reservation(db, r["id"])
+    logic.cancel_reservation(db, r["id"], "dan")
     with pytest.raises(logic.RuleError):
         logic.authorize_open(db, r["id"], "dan", now=2500)
 

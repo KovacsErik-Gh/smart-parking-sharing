@@ -1,37 +1,60 @@
 # NETESTAT local (mașina de dezvoltare nu are Docker): verificat doar sintactic.
+# Înainte de prima pornire:  python tools/gen_security.py   (generează ./secrets: certificate, parole, chei)
 x-app: &app
   build: .
   restart: unless-stopped
+  env_file: [secrets/mqtt_users.env, secrets/influx.env, secrets/app.env]
   environment: &env
     MQTT_HOST: mosquitto
-    MQTT_PORT: "1883"
+    MQTT_PORT: "8883"
+    MQTT_CA: /certs/ca.crt
     LOG_FORMAT: json
     INFLUX_URL: http://influxdb:8086
-    INFLUX_TOKEN: dev-token
+  volumes: ["./secrets/ca.crt:/certs/ca.crt:ro"]
 
 services:
+  mosquitto-init:            # creează fișierul de parole (hash) din secrets/mqtt_users.env
+    image: eclipse-mosquitto:2
+    env_file: [secrets/mqtt_users.env]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        rm -f /auth/passwd && touch /auth/passwd
+        mosquitto_passwd -b /auth/passwd sensor "$$MQTT_PASSWORD_SENSOR"
+        mosquitto_passwd -b /auth/passwd gate "$$MQTT_PASSWORD_GATE"
+        mosquitto_passwd -b /auth/passwd backend "$$MQTT_PASSWORD_BACKEND"
+        chown mosquitto:mosquitto /auth/passwd 2>/dev/null; chmod 0700 /auth/passwd
+    volumes: [mosquitto-auth:/auth]
+
   mosquitto:
     image: eclipse-mosquitto:2
-    ports: ["1883:1883"]
+    ports: ["127.0.0.1:8883:8883"]       # doar TLS, doar local
+    env_file: [secrets/mqtt_users.env]
     volumes:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./mosquitto/acl.conf:/mosquitto/config/acl.conf:ro
+      - ./secrets/ca.crt:/certs/ca.crt:ro
+      - ./secrets/server.crt:/certs/server.crt:ro
+      - ./secrets/server.key:/certs/server.key:ro
+      - mosquitto-auth:/mosquitto/auth:ro
       - mosquitto-data:/mosquitto/data
+    depends_on:
+      mosquitto-init: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD-SHELL", "mosquitto_sub -h localhost -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null"]
+      test: ["CMD-SHELL", "mosquitto_sub -h localhost -p 8883 --cafile /certs/ca.crt -u backend -P \"$$MQTT_PASSWORD_BACKEND\" -t '$$SYS/broker/uptime' -C 1 -W 3 >/dev/null"]
       interval: 5s
       timeout: 5s
       retries: 10
 
   influxdb:
     image: influxdb:2.7
-    ports: ["8086:8086"]
+    ports: ["127.0.0.1:8086:8086"]
+    env_file: [secrets/influx.env]
     environment:
       DOCKER_INFLUXDB_INIT_MODE: setup
       DOCKER_INFLUXDB_INIT_USERNAME: admin
-      DOCKER_INFLUXDB_INIT_PASSWORD: adminadmin
       DOCKER_INFLUXDB_INIT_ORG: parking
       DOCKER_INFLUXDB_INIT_BUCKET: parking
-      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: dev-token
     volumes: [influx-data:/var/lib/influxdb2]
     healthcheck:
       test: ["CMD", "influx", "ping"]
@@ -40,7 +63,8 @@ services:
 
   grafana:
     image: grafana/grafana:10.4.2
-    ports: ["3000:3000"]
+    ports: ["127.0.0.1:3000:3000"]
+    env_file: [secrets/influx.env]       # INFLUX_TOKEN, interpolat în provisioning/datasources
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
       GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
@@ -53,11 +77,12 @@ services:
   backend:
     <<: *app
     command: uvicorn backend.app:app --host 0.0.0.0 --port 8000
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]
     environment:
       <<: *env
+      MQTT_USER: backend
       DB_PATH: /data/parking.db
-    volumes: [backend-data:/data]
+    volumes: ["./secrets/ca.crt:/certs/ca.crt:ro", "backend-data:/data"]
     depends_on:
       mosquitto: {condition: service_healthy}
       influxdb: {condition: service_healthy}
@@ -70,12 +95,14 @@ services:
   spot-simulator:
     <<: *app
     command: python -m simulator.spot_simulator --spots ${SPOTS:-10}
+    environment: {<<: *env, MQTT_USER: sensor}
     depends_on:
       mosquitto: {condition: service_healthy}
 
   gate-simulator:
     <<: *app
     command: python -m simulator.gate_simulator
+    environment: {<<: *env, MQTT_USER: gate}
     depends_on:
       mosquitto: {condition: service_healthy}
 
@@ -85,7 +112,6 @@ services:
     command: python tools/seed.py
     volumes: ["./tools:/app/tools:ro"]
     environment:
-      <<: *env
       API_URL: http://backend:8000
     depends_on:
       backend: {condition: service_healthy}
@@ -93,9 +119,8 @@ services:
   dashboard:
     <<: *app
     command: streamlit run dashboard/dashboard.py --server.address 0.0.0.0 --server.port 8501 --server.headless true
-    ports: ["8501:8501"]
+    ports: ["127.0.0.1:8501:8501"]
     environment:
-      <<: *env
       API_URL: http://backend:8000
     depends_on:
       backend: {condition: service_healthy}
@@ -105,6 +130,7 @@ services:
       retries: 6
 
 volumes:
+  mosquitto-auth:
   mosquitto-data:
   influx-data:
   backend-data:

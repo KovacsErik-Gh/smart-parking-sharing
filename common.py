@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import time
 from typing import Any
 
@@ -26,8 +27,15 @@ SUB_CMD = "parking/spot/+/cmd"
 SUB_ACK = "parking/spot/+/ack"
 
 
+SPOT_ID_PATTERN = r"^[A-Za-z0-9_-]{1,32}$"   # singurul format acceptat pentru id-uri de loc
+_SPOT_ID_RE = re.compile(SPOT_ID_PATTERN)
+
+
 def spot_id_from_topic(topic: str) -> str:
-    return topic.split("/")[2]
+    sid = topic.split("/")[2]
+    if not _SPOT_ID_RE.match(sid):
+        raise ValueError(f"spot_id invalid în topic: {sid!r}")
+    return sid
 
 
 def now() -> float:
@@ -61,8 +69,16 @@ def setup_logging(name: str) -> logging.Logger:
 
 
 def make_client(client_id: str, will_topic: str | None = None, will_payload: str = "offline") -> mqtt.Client:
-    """Client MQTT cu reconectare automată cu backoff (1s..30s)."""
+    """Client MQTT cu reconectare automată cu backoff (1s..30s).
+
+    Securitate din mediu: MQTT_USER/MQTT_PASSWORD, MQTT_CA (calea către ca.crt => TLS activ).
+    """
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
+    user = os.getenv("MQTT_USER")
+    if user:   # parola: MQTT_PASSWORD sau MQTT_PASSWORD_<ROL> (din secrets/mqtt_users.env)
+        client.username_pw_set(user, os.getenv("MQTT_PASSWORD") or os.getenv(f"MQTT_PASSWORD_{user.upper()}", ""))
+    if os.getenv("MQTT_CA"):
+        client.tls_set(ca_certs=os.environ["MQTT_CA"])      # verifică certificatul serverului (hostname inclus)
     client.reconnect_delay_set(min_delay=1, max_delay=30)
     if will_topic:
         client.will_set(will_topic, will_payload, qos=1, retain=True)
