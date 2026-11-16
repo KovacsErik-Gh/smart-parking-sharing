@@ -112,3 +112,28 @@ with o.form("open"):
     if st.form_submit_button("Deschide"):
         code, res = api("POST", f"/reservations/{int(rid)}/open")
         st.success(res) if code == 200 else st.error(res)
+
+
+if role == "owner":
+    st.divider()
+    st.subheader("📈 Când să-ți listezi locul? (predicție de ocupare)")
+    code, spots = api("GET", "/spots")
+    mine = [x["id"] for x in spots] if code == 200 else []
+    if mine:
+        sel = st.selectbox("Loc", mine)
+        thr = st.slider("Listează când P(ocupat) este sub", 0.05, 0.6, 0.3, 0.05)
+        code, fc = api("GET", f"/spots/{sel}/forecast", params={"hours": 24, "threshold": thr})
+        if code != 200:
+            st.warning(fc.get("detail", "predicție indisponibilă"))
+        else:
+            df = pd.DataFrame(fc["forecast"])
+            df["ora"] = [local(t)[5:16] for t in df["ts"]]
+            st.bar_chart(df.set_index("ora")["p_occupied"], y_label="P(ocupat)")
+            if fc["history_hours"] < 24:
+                st.caption(f"Istoric local scurt ({fc['history_hours']} h): predicția se bazează în principal pe tiparul învățat din date ({fc['model_data']}).")
+            wins = fc["suggested_windows"]
+            if wins:
+                for w in wins:
+                    st.success(f"Bun de listat: {local(w['start'])[5:16]} → {local(w['end'])[5:16]} ({w['hours']} h, P medie {w['mean_p_occupied']:.0%})")
+            else:
+                st.info("Nu există intervale cu probabilitate de ocupare sub prag în următoarele 24 h.")

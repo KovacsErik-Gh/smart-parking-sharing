@@ -24,6 +24,7 @@ from backend.db import Database
 from backend.logic import RuleError, iso
 from backend.status import StatusTracker, percentiles
 from backend.timeseries import TimeseriesSink
+from ml.predictor import OccupancyPredictor, suggest_windows
 
 log = common.setup_logging("backend")
 db: Database
@@ -31,6 +32,7 @@ tracker = StatusTracker()
 ts_sink = TimeseriesSink()
 open_limiter = auth.RateLimiter(int(os.getenv("OPEN_RATE_LIMIT", "5")), float(os.getenv("OPEN_RATE_WINDOW_S", "10")))
 mqtt_client = None
+predictor: OccupancyPredictor | None = None
 
 
 def utc(v: datetime) -> float:
@@ -101,9 +103,10 @@ def start_mqtt() -> None:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global db
+    global db, predictor
     db = Database()
     auth.jwt_secret()
+    predictor = OccupancyPredictor.load(os.getenv("MODEL_PATH", "models/occupancy.joblib"))
     if os.getenv("DISABLE_MQTT") != "1":
         start_mqtt()
         threading.Thread(target=watchdog_loop, daemon=True).start()
@@ -304,3 +307,20 @@ def stats(_user: dict = Depends(current_user)):
             "commands": {r["status"]: r["n"] for r in db.query("SELECT status, COUNT(*) n FROM commands GROUP BY status")},
             "occupancy": {k: states.count(k) for k in ("free", "occupied", "unknown")},
             "simulator_online": tracker.simulator_online}
+
+
+@app.get("/spots/{spot_id}/forecast")
+def forecast(spot_id: str, hours: int = 24, threshold: float = 0.3, user: dict = Depends(owner_only)):
+    """Probabilitatea de ocupare în următoarele ore + intervale sugerate pentru listare (doar proprietarul locului)."""
+    rows = db.query("SELECT owner FROM spots WHERE id=?", (spot_id,))
+    if not rows or rows[0]["owner"] != user["sub"]:
+        raise HTTPException(404, "loc inexistent")          # nu divulgăm existența locurilor altora
+    if predictor is None:
+        raise HTTPException(503, "model neantrenat: rulează `python -m ml.train`")
+    events = [(r["ts"], r["occupied"]) for r in db.query(
+        "SELECT ts, occupied FROM occupancy_log WHERE spot_id=? ORDER BY ts", (spot_id,))]
+    out = predictor.forecast(spot_id, events, common.now(), hours=min(max(hours, 1), 24))
+    times, probs = out.pop("_times"), out.pop("_probs")
+    out["suggested_windows"] = suggest_windows(times, probs, threshold)
+    out["threshold"] = threshold
+    return out

@@ -157,3 +157,31 @@ def test_owner_registration_disabled_without_key(client, monkeypatch):
     monkeypatch.delenv("PROVISIONING_KEY")
     body = {"username": "mallory", "password": PW, "role": "owner"}
     assert client.post("/auth/register", json=body, headers={"X-Provisioning-Key": ""}).status_code == 403
+
+
+@pytest.fixture
+def with_model(client, tmp_path):
+    """Antrenează un model mic și îl instalează în backend (în CI nu există models/occupancy.joblib)."""
+    import joblib
+    from ml import data as mldata
+    from ml.features import FEATURES
+    from ml.predictor import OccupancyPredictor
+    from ml.train import fit, temporal_split
+    hist = mldata.generate_history(4, 21, seed=0)
+    model, codes, _, _, _ = fit(hist, temporal_split(hist))
+    joblib.dump({"model": model, "spot_codes": codes, "features": FEATURES, "info": {}, "data": "test"}, tmp_path / "m.joblib")
+    client.appmod.predictor = OccupancyPredictor.load(tmp_path / "m.joblib")
+    return client
+
+
+def test_forecast_endpoint_authorization(with_model):
+    c = with_model
+    ana, bob, dan = user(c, "ana", "owner"), user(c, "bob", "owner"), user(c, "dan", "driver")
+    setup_listing(c, ana)
+    r = c.get("/spots/A001/forecast", headers=ana)
+    assert r.status_code == 200
+    body = r.json()
+    assert len(body["forecast"]) == 24 and all(0 <= f["p_occupied"] <= 1 for f in body["forecast"])
+    assert c.get("/spots/A001/forecast", headers=bob).status_code == 404     # nu e locul lui
+    assert c.get("/spots/A001/forecast", headers=dan).status_code == 403     # șoferul nu are acces
+    assert c.get("/spots/A001/forecast").status_code == 401
