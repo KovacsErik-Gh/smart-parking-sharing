@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+*.db
+*.db-wal
+*.db-shm
+certs/
+*.key
+*.pem
+mosquitto/passwd
+.env
+models/*.joblib
+data/raw/
+experiments/results/*.tmp
+.pytest_cache/
