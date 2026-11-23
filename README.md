@@ -1,5 +1,10 @@
 # Smart Parking Sharing
 
+> **În scurt:** marketplace IoT pentru locuri de parcare private, cu senzori și barieră simulate, MQTT securizat (TLS, ACL),
+> backend FastAPI cu JWT, dashboard Streamlit cu calendar de disponibilitate pe loc și predicție de ocupare.
+> *Short description: a simulated IoT marketplace for renting private parking spots, with secure MQTT, a FastAPI backend,
+> a Streamlit dashboard with a per-spot availability calendar, and occupancy forecasting.*
+
 Proiect IoT (SBC): un **proprietar** își pune locul de parcare privat la închiriat când nu îl folosește, iar un
 **șofer** îl rezervă. Bariera se deschide prin MQTT **doar dacă rezervarea e validă în momentul respectiv**.
 Nu există hardware: senzorii și bariera sunt **simulate prin software** (date sintetice sau replay CSV).
@@ -25,6 +30,17 @@ flowchart LR
   ML[ml/ model ocupare] --> BE
   D[Dashboard Streamlit] -- "HTTP + JWT" --> BE
 ```
+
+## Dashboard (Streamlit)
+Temă deschisă/închisă (urmează sistemul; `.streamlit/config.toml`). Taburi în funcție de rol:
+- **Parcare live**: locurile ca boxe pe asfalt (liber / ocupat / necunoscut, hașurat = senzor offline), metrici și ultimele comenzi.
+- **Disponibilitate**: calendar pe fiecare loc (zile × ore, în sferturi de oră): liber, rezervat, rezervat de tine, nelistat, trecut.
+  Formularul de rezervare de sub calendar permite alegerea zilei, a orei de început și a duratei în ore și minute, cu validare
+  (interval trecut, în afara listării, suprapunere).
+- **Bariera** (șofer): deschidere cu rezervarea activă, lista „Rezervările mele” și anulare.
+- **Locurile mele** (proprietar): listare și predicția „când să-ți listezi locul”.
+
+`GET /listings` întoarce și `busy`: intervalele deja rezervate pe loc, fără a expune cine a rezervat.
 
 ## Topicuri MQTT
 

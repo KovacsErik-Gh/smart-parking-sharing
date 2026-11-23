@@ -238,7 +238,14 @@ def list_listings(spot_id: str | None = None, user: dict = Depends(current_user)
         q += " AND s.owner=?"; p.append(user["sub"])
     if spot_id:
         q += " AND l.spot_id=?"; p.append(spot_id)
-    return [fmt(r) for r in db.query(q + " ORDER BY l.start_ts", tuple(p))]
+    now = common.now()
+    # intervalele deja rezervate pe fiecare loc (de oricine), fără a expune cine
+    busy: dict[str, list] = {}
+    for r in db.query("SELECT spot_id, start_ts, end_ts FROM reservations WHERE status='active' AND end_ts>? "
+                      "ORDER BY start_ts", (now,)):
+        busy.setdefault(r["spot_id"], []).append({"start_ts": iso(r["start_ts"]), "end_ts": iso(r["end_ts"])})
+    return [{**fmt(r), "busy": busy.get(r["spot_id"], [])}
+            for r in db.query(q + " ORDER BY l.start_ts", tuple(p))]
 
 
 @app.post("/reservations")

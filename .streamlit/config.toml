@@ -1,0 +1,15 @@
+# Tema urmează setarea sistemului; se poate schimba din meniul ⋮ > Settings > Theme.
+[theme]
+font = "sans serif"
+
+[theme.light]
+primaryColor = "#0B5CAD"
+backgroundColor = "#EEF0F1"
+secondaryBackgroundColor = "#E1E5E8"
+textColor = "#23303A"
+
+[theme.dark]
+primaryColor = "#4C9BE8"
+backgroundColor = "#13191E"
+secondaryBackgroundColor = "#1E2830"
+textColor = "#E6EBEE"
