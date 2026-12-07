@@ -33,7 +33,11 @@ generează local cu `python tools/gen_security.py`. În Docker Compose, porturil
   de `spot_id`; o îmbunătățire ar fi ACL cu `%u`/`%c` și un client per senzor).
 - Rate limiter-ul e în memorie (un singur proces backend). JWT nu se poate revoca înainte de expirare.
 - Brokerul Mosquitto și compose-ul cu TLS nu au putut fi rulate pe mașina de dezvoltare (fără Docker); politica
-  de acces a fost verificată pe brokerul de dev `amqtt`, cu aceeași ACL.
+  de acces a fost verificată doar **parțial**, pe brokerul de dev `amqtt`, cu aceeași ACL.
+- **ACL-ul de citire nu e respectat complet de `amqtt`**: la un `subscribe`, un cont autentificat (verificat cu
+  `gate` și `sensor`) primește și mesajele *retained* de pe topicurile la care este abonat backend-ul (`status`,
+  starea simulatorului), deși rolul lui nu are drept de citire. Mesajele live nu au fost livrate în testul făcut.
+  Testele automate nu acoperă acest caz. Comportamentul Mosquitto nu a fost testat.
 - Ceasurile nodurilor trebuie sincronizate (NTP) pentru protecția la replay bazată pe `ts`.
 - Tokenul InfluxDB folosit de backend și Grafana este tokenul de admin al organizației (nu l-am putut restrânge la
   write-only / read-only fără un Influx pornit). Pentru producție: tokenuri separate cu drepturi minime.

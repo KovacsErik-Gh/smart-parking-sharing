@@ -91,6 +91,9 @@ py -3.12 -m venv .venv
 (`mosquitto/mosquitto.conf` are căi de container, `/certs`, `/mosquitto/auth`).
 
 ### Antrenare model și teste
+La prima pornire, `run_all` și `demo` antrenează modelul dacă lipsește (`ml.train --model-only`); imaginea Docker îl
+antrenează la build. `make train` reface în plus și rezultatele evaluării.
+
 ```bash
 make train                  # python -m ml.train  -> models/occupancy.joblib + experiments/results/ml_*
 make test                   # pytest
@@ -101,8 +104,8 @@ make experiments            # toate experimentele (~30 min) -> experiments/resul
 ## Demo pas cu pas (4-5 minute)
 1. `./demo.sh` (Windows: `.\demo.ps1`) — pornește tot, populează 5 locuri / 2 rezervări și rulează scenariul în terminal.
 2. Deschide <http://localhost:8501>, autentifică-te ca **dan** (șofer): vezi locurile live (verde/roșu/gri „necunoscut”).
-3. Introdu ID-ul rezervării 1 la „Deschide bariera”: apare o comandă `acked` cu latența în ms (tabelul „Ultimele comenzi”).
-4. Autentifică-te ca **eva** și încearcă să deschizi rezervarea 1: **403**. Fără token: **401**.
+3. În tabul **Bariera** alege rezervarea activă și apasă „Deschide bariera”: în tabul **Parcare live**, la „Ultimele comenzi”, apare o comandă `acked` cu latența în ms.
+4. Accesul refuzat se vede în terminalul demo-ului: eva încearcă rezervarea lui dan și primește **403**, iar cererea fără token primește **401** (`demo.ps1` arată doar 403). În dashboard fiecare șofer vede doar rezervările lui.
 5. Autentifică-te ca **ana** (proprietar): vezi doar locurile ei și panoul „Când să-ți listezi locul?” (predicția de ocupare).
 6. Oprește simulatorul de senzori (`kill -9`): în ≈0,1 s locurile devin **„necunoscute”**, nu „libere”, și nu mai pot fi rezervate.
 7. Pornește bariera cu `python -m simulator.gate_simulator --fail 1.0` și deschide din nou: comanda se retrimite o dată, apoi devine `failed`.
@@ -129,7 +132,8 @@ tests/               pytest (reguli, validare, idempotență, autorizare, securi
 - **Un singur broker și un singur proces backend**: fără scalare orizontală; starea live, contoarele de pierderi și
   rate limiter-ul sunt în memorie.
 - **Netestat aici**: Docker Compose, Mosquitto real (TLS/ACL), InfluxDB/Grafana (fără Docker pe mașina de dezvoltare),
-  scripturile PowerShell (fără Windows). Politica de acces și TLS au fost verificate pe brokerul de dev `amqtt`.
+  scripturile PowerShell (fără Windows). TLS și politica de acces au fost verificate pe brokerul de dev `amqtt`, care nu respectă complet
+  ACL-ul de citire pentru mesajele *retained* (vezi `docs/security.md`).
 - **Experimentele rulează pe `amqtt`**, care are un comportament diferit de Mosquitto la reconectări repetate (vezi raportul).
 - **ML pe date sintetice**: câștigul modelului față de baseline nu se generalizează automat la date reale.
 - **Faza 3B (CNN pe imagini PKLot) și experimentul „edge vs cloud” nu au fost implementate.**

@@ -4,6 +4,7 @@
 cd "$(dirname "$0")"
 PY=${PY:-.venv/bin/python}
 [ -f secrets/app.env ] || $PY tools/gen_security.py
+[ -f models/occupancy.joblib ] || $PY -m ml.train --model-only
 set -a; . secrets/demo.env; set +a
 ./run_all.sh > ${TMPDIR:-/tmp}/smart-parking-demo.log 2>&1 &
 RUN=$!; trap 'kill $RUN 2>/dev/null; pkill -P $RUN 2>/dev/null' EXIT

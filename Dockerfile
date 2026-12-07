@@ -9,3 +9,4 @@ COPY backend ./backend
 COPY simulator ./simulator
 COPY dashboard ./dashboard
 COPY ml ./ml
+RUN python -m ml.train --model-only

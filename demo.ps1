@@ -3,6 +3,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $py = if (Test-Path ".venv\Scripts\python.exe") { ".venv\Scripts\python.exe" } else { "python" }
 if (-not (Test-Path "secrets\app.env")) { & $py tools\gen_security.py }
+if (-not (Test-Path "models\occupancy.joblib")) { & $py -m ml.train --model-only }
 $pw = ((Get-Content secrets\demo.env | Select-Object -First 1) -split "=", 2)[1]
 $run = Start-Process powershell -ArgumentList "-NoProfile -File run_all.ps1" -PassThru
 try {
