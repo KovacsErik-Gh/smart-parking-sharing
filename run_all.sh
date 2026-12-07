@@ -5,6 +5,7 @@
 cd "$(dirname "$0")"
 PY=${PY:-.venv/bin/python}
 [ -f secrets/app.env ] || $PY tools/gen_security.py
+[ -f models/occupancy.joblib ] || $PY -m ml.train --model-only
 set -a; . secrets/app.env; . secrets/provisioning.env; . secrets/demo.env; . secrets/mqtt_users.env; set +a
 trap 'kill $(jobs -p) 2>/dev/null' EXIT
 

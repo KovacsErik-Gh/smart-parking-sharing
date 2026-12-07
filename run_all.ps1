@@ -7,6 +7,7 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 $py = if (Test-Path ".venv\Scripts\python.exe") { ".venv\Scripts\python.exe" } else { "python" }
 if (-not (Test-Path "secrets\app.env")) { & $py tools\gen_security.py }
+if (-not (Test-Path "models\occupancy.joblib")) { & $py -m ml.train --model-only }
 
 function Import-EnvFile($path) {
     Get-Content $path | Where-Object { $_ -match "=" } | ForEach-Object {

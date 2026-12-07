@@ -73,13 +73,13 @@ primite de abonatul independent.
 - **QoS 0** pierde mult mai mult decât `p`: la 5% doar 54,9% din mesaje ajung. Explicația (din mecanism, nemăsurată separat):
   un defect rupe conexiunea, iar mesajele publicate cât clientul se reconectează sunt aruncate de client, deci pierderea e în rafale.
 - **QoS 1 la 0% și 5%** livrează 100% din mesaje, cu prețul latenței (p95 86,5 ms față de 5,6 ms) și al ~1 duplicat/rulare.
-- **QoS 1 la 20% și 40% nu este interpretabil ca rezultat despre QoS**: livrarea scade la 6,9% / 2,2%, cu sute de duplicate
-  și latențe de ordinul zecilor de secunde. Am investigat: cu un anumit seed, același cod se blochează (4 mesaje unice din 150,
-  ~500 de livrări ale acelorași mesaje), cu altul livrează 150/150; logul brokerului conține
-  `ProtocolHandlerError: Packet handling was cancelled` la trimiterea PUBACK; creșterea pauzei de reconectare (0,3 s, 1 s) nu
-  a rezolvat. Concluzia susținută: **brokerul `amqtt` blochează sesiunea clientului după resetări repetate**; nu pot afirma
-  că Mosquitto s-ar comporta la fel sau diferit. Rerularea pe Mosquitto este necesară
-  (`python -m experiments.run_experiments --only 1 --broker mosquitto`; opțiune implementată, **netestată**).
+- **QoS 1 la 20% și 40% nu este interpretabil ca rezultat despre QoS**: în cele 6 rulări ajung cel mult 17 din 150 de
+  mesaje unice (în medie 6,9% / 2,2%), cu 46–613 duplicate pe rulare. Latența celor livrate variază mult de la o rulare la
+  alta (p95 între 59 ms și ~51 s; ~51 s apare într-o singură rulare, la 20%), deci mediile de latență din tabel pentru
+  aceste două rânduri nu sunt reprezentative. Logul local al brokerului (nepăstrat în `results/`) conține
+  `ProtocolHandlerError: Packet handling was cancelled`. Ipoteza, neconfirmată: **brokerul `amqtt` blochează sesiunea
+  clientului după resetări repetate**; nu pot afirma că Mosquitto s-ar comporta la fel sau diferit. Rerularea pe Mosquitto
+  este necesară (`python -m experiments.run_experiments --only 1 --broker mosquitto`; opțiune implementată, **netestată**).
 - Backend-ul detectează din `seq` doar o parte din pierderi (de ex. 49,3 din ~67,7 la QoS 0, 5%): un gol se vede doar între
   două mesaje primite; pierderile de la începutul sau sfârșitul seriei nu lasă urmă.
 
@@ -199,8 +199,8 @@ Modelul alimentează `GET /spots/{id}/forecast` și panoul „Când să-ți list
 mașină, fail-safe (retry, `failed`, „necunoscut”), securitate pe mai multe straturi și o predicție de ocupare.
 
 **Limitări (importante pentru interpretare).**
-- Experimentele au rulat pe brokerul `amqtt`, nu pe Mosquitto, pe o singură mașină, fără rețea reală; QoS 1 la ≥ 20% pierdere a fost blocat de broker.
-- Docker Compose, Mosquitto (TLS/ACL), InfluxDB/Grafana și scripturile PowerShell **nu au fost rulate**; politica de acces și TLS au fost verificate pe `amqtt`.
+- Experimentele au rulat pe brokerul `amqtt`, nu pe Mosquitto, pe o singură mașină, fără rețea reală; rezultatele QoS 1 la ≥ 20% pierdere nu sunt interpretabile (probabil blocaj în broker).
+- Docker Compose, Mosquitto (TLS/ACL), InfluxDB/Grafana și scripturile PowerShell **nu au fost rulate**; politica de acces și TLS au fost verificate pe `amqtt`, care nu respectă complet ACL-ul de citire pentru mesajele *retained* (`docs/security.md`).
 - Date sintetice pentru ML; Faza 3B și experimentul „edge vs cloud” **nu au fost implementate**.
 - Un singur broker și un singur proces backend; contoare și rate limiter în memorie.
 

@@ -2,6 +2,7 @@
 
     python -m ml.train                       # date sintetice, 3 repetări cu seed-uri diferite
     python -m ml.train --csv data/real.csv   # istoric real (ts,spot_id,occupied)
+    python -m ml.train --model-only          # doar modelul, fără să rescrie experiments/results/
 
 Evaluare cu SPLIT TEMPORAL: primele 80% din timp pentru antrenare, ultimele 20% pentru test. Țintele din
 test sunt toate ulterioare oricărei ținte din antrenare. Se compară cu două baseline-uri:
@@ -103,8 +104,10 @@ def main() -> None:
     ap.add_argument("--days", type=int, default=56)
     ap.add_argument("--repeats", type=int, default=3)
     ap.add_argument("--out", default=str(MODEL_PATH))
+    ap.add_argument("--model-only", action="store_true", help="o singură repetare, doar modelul (fără rezultate)")
     a = ap.parse_args()
-    RESULTS.mkdir(parents=True, exist_ok=True)
+    if a.model_only:
+        a.repeats = 1
 
     all_rows = []
     for r in range(a.repeats if not a.csv else 1):
@@ -114,6 +117,15 @@ def main() -> None:
         if r == 0:
             first = artifacts
         print(f"repetarea {r}: " + ", ".join(f"{x['model']}={x['mae']:.3f}" for x in rows if x["horizon"] == "all"))
+    model, codes, table, info = first
+    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+    joblib.dump({"model": model, "spot_codes": codes, "features": FEATURES, "info": info,
+                 "data": a.csv or f"synthetic(spots={a.spots},days={a.days},seed=0)"}, a.out)
+    print(f"model salvat: {a.out}")
+    if a.model_only:
+        return
+
+    RESULTS.mkdir(parents=True, exist_ok=True)
     df = pd.DataFrame(all_rows)
     df.to_csv(RESULTS / "ml_metrics_runs.csv", index=False)
     summary = df.groupby(["model", "horizon"])[["mae", "brier", "accuracy", "logloss"]].agg(["mean", "std"])
@@ -122,14 +134,9 @@ def main() -> None:
     summary.to_csv(RESULTS / "ml_metrics_summary.csv", index=False)
     plot(summary, RESULTS / "ml_occupancy_comparison.png")
 
-    model, codes, table, info = first
-    Path(a.out).parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump({"model": model, "spot_codes": codes, "features": FEATURES, "info": info,
-                 "data": a.csv or f"synthetic(spots={a.spots},days={a.days},seed=0)"}, a.out)
     (RESULTS / "ml_metrics.json").write_text(json.dumps(
         {"data": a.csv or "synthetic", "repeats": int(df["repeat"].nunique()), **info}, indent=1))
     print(summary[summary["horizon"] == "all"].round(3).to_string(index=False))
-    print(f"model salvat: {a.out}")
 
 
 if __name__ == "__main__":
